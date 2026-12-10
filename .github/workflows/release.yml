@@ -1,29 +1,44 @@
 name: release
-# A merge that changes VERSION releases v<VERSION>. "[rebuild]" in the commit message (the PR title) rebuilds
-# every image, e.g. for security updates. Rerun failed jobs to retry a release.
+# A merge that changes an image (img/**) releases the next version, tagged v0.x.y in git and ghcr: a patch version,
+# or the next minor version with "[minor]" in the commit message (the pull request title). "[rebuild]" rebuilds every
+# image, e.g. for security updates. Rerun failed jobs to retry a release; run it by hand to release main again.
 on:
   push:
     branches: [main]
-    paths: [VERSION]
+    paths: ['img/**']
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version to release
+        type: choice
+        options: [patch, minor]
+      rebuild:
+        description: Rebuild every image
+        type: boolean
 
 permissions:
   contents: read
+
+# One release at a time, in merge order.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io/zetaoss/runcontainers
 
 jobs:
   plan:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       langs: ${{ steps.plan.outputs.langs }}
       tag: ${{ steps.plan.outputs.tag }}
       prev: ${{ steps.plan.outputs.prev }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
-    - uses: docker/login-action@v3
+    - uses: docker/login-action@v4
       with:
         registry: ghcr.io
         username: ${{ github.actor }}
@@ -31,19 +46,27 @@ jobs:
     - id: plan
       env:
         MESSAGE: ${{ github.event.head_commit.message }}
+        BUMP: ${{ inputs.bump }}
+        REBUILD: ${{ inputs.rebuild }}
       run: |
-        tag=v$(cat VERSION)
-        prev=$(git describe --tags --abbrev=0 --match 'v*' --exclude "$tag" HEAD 2>/dev/null || true)
+        prev=$(git tag -l 'v*' --sort=-v:refname | head -1)
+        IFS=. read -r major minor patch <<<"${prev#v}"
+        if [[ "$BUMP" == minor || "$MESSAGE" == *"[minor]"* ]]; then
+          tag=v$major.$((minor + 1)).0
+        else
+          tag=v$major.$minor.$((patch + 1))
+        fi
+        echo "release $tag after $prev"
         echo "tag=$tag" >> "$GITHUB_OUTPUT"
         echo "prev=$prev" >> "$GITHUB_OUTPUT"
-        # Images changed since the previous release; every image with [rebuild] or without a previous release.
-        all=; [[ "$MESSAGE" != *"[rebuild]"* && -n "$prev" ]] || all=1
+        # Images changed since the previous release; every image with [rebuild].
+        all=; [[ "$MESSAGE" != *"[rebuild]"* && "$REBUILD" != true ]] || all=1
         echo "langs=$(BASE=$prev PREV=$prev ALL=$all .github/plan.sh)" >> "$GITHUB_OUTPUT"
 
   build:
     needs: plan
     if: needs.plan.outputs.langs != '[]'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # The longest image builds in about 6 minutes; a hung build (e.g. a mamba solve that never ends) fails here
     # instead of running for GitHub's default 6 hours.
     timeout-minutes: 30
@@ -59,33 +82,31 @@ jobs:
       matrix:
         lang: ${{ fromJSON(needs.plan.outputs.langs) }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
-    - uses: docker/login-action@v3
+    - uses: docker/login-action@v4
       with:
         registry: ghcr.io
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
 
     - id: meta
-      uses: docker/metadata-action@v5
+      uses: docker/metadata-action@v6
       with:
         images: ${{ env.REGISTRY }}/${{ matrix.lang }}
         tags: |
           type=raw,value=${{ env.TAG }}
 
     - name: Build
-      uses: docker/build-push-action@v6
+      uses: docker/build-push-action@v7
       with:
-        context: .
-        file: img/Dockerfile.${{ matrix.lang }}
+        context: img/${{ matrix.lang }}
         load: true
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
 
     - name: Test
-      if: hashFiles(format('tests/Dockerfile.{0}', matrix.lang)) != ''
-      run: docker build -f tests/Dockerfile.${{ matrix.lang }} --build-arg IMAGE=$REGISTRY/${{ matrix.lang }}:$TAG tests
+      run: docker build -f img/${{ matrix.lang }}/test.Dockerfile --build-arg IMAGE=$REGISTRY/${{ matrix.lang }}:$TAG img/${{ matrix.lang }}
 
     - uses: imjasonh/setup-crane@v0.7
 
@@ -102,7 +123,7 @@ jobs:
         fi
         echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
-    - uses: actions/attest-build-provenance@v2
+    - uses: actions/attest@v4
       with:
         subject-name: ${{ env.REGISTRY }}/${{ matrix.lang }}
         subject-digest: ${{ steps.push.outputs.digest }}
@@ -117,7 +138,7 @@ jobs:
   release:
     needs: [plan, build]
     if: ${{ !failure() && !cancelled() }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
       packages: write
@@ -126,9 +147,9 @@ jobs:
       PREV: ${{ needs.plan.outputs.prev }}
       LANGS: ${{ needs.plan.outputs.langs }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
-    - uses: docker/login-action@v3
+    - uses: docker/login-action@v4
       with:
         registry: ghcr.io
         username: ${{ github.actor }}
@@ -139,8 +160,8 @@ jobs:
     # crane tag puts the same manifest under the new tag (same digest); imagetools create would wrap it in an index.
     - name: Tag unchanged images
       run: |
-        for f in img/Dockerfile.*; do
-          lang=${f#img/Dockerfile.}
+        for d in img/*/; do
+          lang=$(basename "$d")
           jq -e --arg l "$lang" 'index($l)' <<<"$LANGS" >/dev/null && continue
           echo "tag $lang:$PREV -> $TAG"
           crane tag "$REGISTRY/$lang:$PREV" "$TAG"
@@ -155,6 +176,6 @@ jobs:
     # latest moves only when the whole release succeeded, and for every image.
     - name: Tag latest
       run: |
-        for lang in $(ls img | sed 's/^Dockerfile\.//') tex; do
+        for lang in $(ls img) tex; do
           crane tag "$REGISTRY/$lang:$TAG" latest
         done

@@ -1,0 +1,19 @@
+// Libraries a runbox Java program can use (bob compiles with -cp "lib/*"). Dependabot updates the versions.
+plugins {
+    id 'java'
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.23.0'
+    implementation 'com.google.code.gson:gson:2.15.0'
+    implementation 'com.google.guava:guava:33.8.0-jre'
+}
+
+tasks.register('getDeps', Copy) {
+    from sourceSets.main.runtimeClasspath
+    into 'lib/'
+}
