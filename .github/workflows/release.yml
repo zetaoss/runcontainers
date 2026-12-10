@@ -128,11 +128,8 @@ jobs:
         subject-name: ${{ env.REGISTRY }}/${{ matrix.lang }}
         subject-digest: ${{ steps.push.outputs.digest }}
 
-    - uses: actions/delete-package-versions@v5
-      with:
-        package-name: runcontainers/${{ matrix.lang }}
-        package-type: container
-        delete-only-untagged-versions: 'true'
+    # Untagged versions are not deleted: an image pushed by the runner's Docker is an index whose platform image and
+    # provenance manifests are untagged versions of the package, and deleting them broke every image of v0.4.0.
 
   # Tags the images not built with this version from the previous release (same digest), then creates the release.
   release:
@@ -166,6 +163,17 @@ jobs:
           echo "tag $lang:$PREV -> $TAG"
           crane tag "$REGISTRY/$lang:$PREV" "$TAG"
           if [[ $lang == latex ]]; then crane tag "$REGISTRY/tex:$PREV" "$TAG"; fi
+        done
+
+    # Every image of the release must be pullable: each manifest of an index is fetched.
+    - name: Check images
+      run: |
+        for lang in $(ls img) tex; do
+          image=$REGISTRY/$lang:$TAG
+          for digest in $(crane manifest "$image" | jq -r '.manifests[]?.digest'); do
+            crane manifest "$REGISTRY/$lang@$digest" >/dev/null
+          done
+          echo "ok $image"
         done
 
     - name: Create release
