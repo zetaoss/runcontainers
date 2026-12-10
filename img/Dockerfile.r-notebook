@@ -1,4 +1,4 @@
-FROM quay.io/jupyter/r-notebook:2026-10-05
+FROM quay.io/jupyter/r-notebook:2026-12-07
 
 USER root
 
@@ -9,7 +9,10 @@ RUN set -eux \
 
 USER ${NB_UID}
 
+# Keep the image's R: without the pin, packages whose newest builds need a newer R (r-catools, r-cluster, r-here
+# with R 4.5.3 in 2026-12-07) make mamba re-solve the whole environment, which did not finish in hours.
 RUN mamba install --yes \
+    "r-base=$(R -s -e 'cat(format(getRversion()))')" \
     r-catools \
     r-cluster \
     r-clustergeneration \

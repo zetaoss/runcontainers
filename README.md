@@ -22,9 +22,17 @@ use new images.
 
 ## Tests
 
-If `tests/Dockerfile.<lang>` exists, it is built `FROM` the new image (`--build-arg IMAGE=...`) in pull requests
-and before the push in a release; a failing `RUN` fails the build. Add a test when you change an image.
+Every image has `tests/Dockerfile.<lang>` (pull requests fail without one). It is built `FROM` the new image
+(`--build-arg IMAGE=...`) in pull requests and before the push in a release; a failing `RUN` fails the build.
+A test runs a small program with the command, working directory and user bob uses for the language
+(`internal/runbox/lang.go` in bob), so a base image update that breaks how bob runs code fails here first.
 Pull requests build and test the changed images (every image when `.github/` changes).
+
+To check an image locally:
+
+```sh
+docker build -f img/Dockerfile.ruby -t rc-test/ruby . && docker build -f tests/Dockerfile.ruby --build-arg IMAGE=rc-test/ruby tests
+```
 
 ## Base images
 
@@ -32,3 +40,11 @@ Each `img/Dockerfile.<lang>` names its base image with a version tag in `FROM` (
 `docker build` gives the same image as CI. Dependabot opens one weekly PR (`base-images`) that bumps these
 tags; merge it (with fixes and tests as needed) to include them in the next release, or close it to skip.
 `texlive/texlive:latest-small` has no versioned small tag and follows the current TeX Live.
+
+Keep the version in `FROM` only, so a Dependabot bump needs no other edit:
+
+- Do not repeat it in paths or settings. `python` finds matplotlib with Python instead of
+  `/usr/local/lib/python3.x/...`, and `php` runs Composer on the runtime PHP image (Composer is copied from the
+  `composer` image) instead of setting `platform.php`.
+- Use one `FROM` per base version; a multi-stage build that needs the same base twice names it twice
+  (Dependabot updates every `FROM`).

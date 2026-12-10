@@ -25,6 +25,9 @@ jobs:
           [[ "$(printf '%s\n' "${latest#v}" "$version" | sort -V | tail -1)" == "$version" && "v$version" != "$latest" ]] \
             || { echo "error: VERSION $version is not after $latest" >&2; exit 1; }
         fi
+        # Every image has a test that runs a small program the way bob does.
+        missing=$(for f in img/Dockerfile.*; do [[ -f tests/${f#img/} ]] || echo "${f#img/Dockerfile.}"; done)
+        [[ -z "$missing" ]] || { echo "error: no tests/Dockerfile.<lang> for:" $missing >&2; exit 1; }
         # A change to CI builds and tests every image.
         if git diff --quiet "$BASE"...HEAD -- .github; then all=; else all=1; fi
         echo "langs=$(ALL=$all .github/plan.sh)" >> "$GITHUB_OUTPUT"
@@ -33,6 +36,9 @@ jobs:
     needs: plan
     if: needs.plan.outputs.langs != '[]'
     runs-on: ubuntu-24.04
+    # The longest image builds in about 6 minutes; a hung build (e.g. a mamba solve that never ends) fails here
+    # instead of running for GitHub's default 6 hours.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
