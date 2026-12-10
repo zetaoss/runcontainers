@@ -1,7 +1,8 @@
 //go:build tools
 
-// Package main lists the modules a runbox Go program can use, so go.mod requires them directly and Dependabot
-// (gomod) updates them. The image copies go.mod and go.sum only; bob runs go mod tidy next to runbox.go.
+// Package main lists the modules a runbox Go program can use, so go.mod requires them directly and Renovate
+// updates them. The image builds it to fill the build cache and does not keep it;
+// bob runs go mod tidy next to runbox.go.
 package main
 
 import (
@@ -15,3 +16,5 @@ import (
 	_ "gorm.io/gorm"
 	_ "k8s.io/klog/v2"
 )
+
+func main() {}
