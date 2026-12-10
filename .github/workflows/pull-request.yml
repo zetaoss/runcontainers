@@ -26,8 +26,8 @@ jobs:
             || { echo "error: VERSION $version is not after $latest" >&2; exit 1; }
         fi
         # Every image has a test that runs a small program the way bob does.
-        missing=$(for f in img/Dockerfile.*; do [[ -f tests/${f#img/} ]] || echo "${f#img/Dockerfile.}"; done)
-        [[ -z "$missing" ]] || { echo "error: no tests/Dockerfile.<lang> for:" $missing >&2; exit 1; }
+        missing=$(for d in img/*/; do [[ -f ${d}test.Dockerfile ]] || basename "$d"; done)
+        [[ -z "$missing" ]] || { echo "error: no img/<lang>/test.Dockerfile for:" $missing >&2; exit 1; }
         # A change to CI builds and tests every image.
         if git diff --quiet "$BASE"...HEAD -- .github; then all=; else all=1; fi
         echo "langs=$(ALL=$all .github/plan.sh)" >> "$GITHUB_OUTPUT"
@@ -49,11 +49,25 @@ jobs:
     - name: Build
       uses: docker/build-push-action@v6
       with:
-        context: .
-        file: img/Dockerfile.${{ matrix.lang }}
+        context: img/${{ matrix.lang }}
         load: true
         tags: runcontainers/${{ matrix.lang }}:test
 
     - name: Test
-      if: hashFiles(format('tests/Dockerfile.{0}', matrix.lang)) != ''
-      run: docker build -f tests/Dockerfile.${{ matrix.lang }} --build-arg IMAGE=runcontainers/${{ matrix.lang }}:test tests
+      run: docker build -f img/${{ matrix.lang }}/test.Dockerfile --build-arg IMAGE=runcontainers/${{ matrix.lang }}:test img/${{ matrix.lang }}
+
+  # Dependabot pull requests merge themselves once every image they touch builds and passes its test.
+  # The merge (by GITHUB_TOKEN) releases nothing: monthly-release.yml releases what changed.
+  automerge:
+    needs: [plan, build]
+    if: ${{ always() && github.event.pull_request.user.login == 'dependabot[bot]' && needs.plan.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.build.result) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+    - env:
+        GH_TOKEN: ${{ github.token }}
+        PR: ${{ github.event.pull_request.html_url }}
+        SHA: ${{ github.event.pull_request.head.sha }}
+      run: gh pr merge "$PR" --squash --match-head-commit "$SHA"

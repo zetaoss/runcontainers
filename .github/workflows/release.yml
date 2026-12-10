@@ -1,16 +1,24 @@
 name: release
 # A merge that changes VERSION releases v<VERSION>. "[rebuild]" in the commit message (the PR title) rebuilds
 # every image, e.g. for security updates. Rerun failed jobs to retry a release.
+# monthly-release.yml calls it with the commit that bumped VERSION (a push by GITHUB_TOKEN starts no workflow).
 on:
   push:
     branches: [main]
     paths: [VERSION]
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to release
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 env:
   REGISTRY: ghcr.io/zetaoss/runcontainers
+  REF: ${{ inputs.ref || github.sha }}
 
 jobs:
   plan:
@@ -22,6 +30,7 @@ jobs:
     steps:
     - uses: actions/checkout@v4
       with:
+        ref: ${{ env.REF }}
         fetch-depth: 0
     - uses: docker/login-action@v3
       with:
@@ -60,6 +69,8 @@ jobs:
         lang: ${{ fromJSON(needs.plan.outputs.langs) }}
     steps:
     - uses: actions/checkout@v4
+      with:
+        ref: ${{ env.REF }}
 
     - uses: docker/login-action@v3
       with:
@@ -77,15 +88,13 @@ jobs:
     - name: Build
       uses: docker/build-push-action@v6
       with:
-        context: .
-        file: img/Dockerfile.${{ matrix.lang }}
+        context: img/${{ matrix.lang }}
         load: true
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
 
     - name: Test
-      if: hashFiles(format('tests/Dockerfile.{0}', matrix.lang)) != ''
-      run: docker build -f tests/Dockerfile.${{ matrix.lang }} --build-arg IMAGE=$REGISTRY/${{ matrix.lang }}:$TAG tests
+      run: docker build -f img/${{ matrix.lang }}/test.Dockerfile --build-arg IMAGE=$REGISTRY/${{ matrix.lang }}:$TAG img/${{ matrix.lang }}
 
     - uses: imjasonh/setup-crane@v0.7
 
@@ -127,6 +136,8 @@ jobs:
       LANGS: ${{ needs.plan.outputs.langs }}
     steps:
     - uses: actions/checkout@v4
+      with:
+        ref: ${{ env.REF }}
 
     - uses: docker/login-action@v3
       with:
@@ -139,8 +150,8 @@ jobs:
     # crane tag puts the same manifest under the new tag (same digest); imagetools create would wrap it in an index.
     - name: Tag unchanged images
       run: |
-        for f in img/Dockerfile.*; do
-          lang=${f#img/Dockerfile.}
+        for d in img/*/; do
+          lang=$(basename "$d")
           jq -e --arg l "$lang" 'index($l)' <<<"$LANGS" >/dev/null && continue
           echo "tag $lang:$PREV -> $TAG"
           crane tag "$REGISTRY/$lang:$PREV" "$TAG"
@@ -150,11 +161,11 @@ jobs:
     - name: Create release
       env:
         GH_TOKEN: ${{ github.token }}
-      run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes
+      run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$REF" --generate-notes
 
     # latest moves only when the whole release succeeded, and for every image.
     - name: Tag latest
       run: |
-        for lang in $(ls img | sed 's/^Dockerfile\.//') tex; do
+        for lang in $(ls img) tex; do
           crane tag "$REGISTRY/$lang:$TAG" latest
         done

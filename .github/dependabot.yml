@@ -1,26 +1,49 @@
-# To get started with Dependabot version updates, you'll need to specify which
-# package ecosystems to update and where the package manifests are located.
-# Please see the documentation for more information:
-# https://docs.github.com/github/administering-a-repository/configuration-options-for-dependency-updates
-# https://containers.dev/guide/dependabot
-
+# Keeps every pinned version current. Each image's versions live in files Dependabot reads:
+# FROM in img/<lang>/Dockerfile (docker), img/java and img/kotlin build.gradle (gradle; kotlin's kotlin-stdlib
+# version picks the kotlinc release), img/php composer.lock (composer), img/python requirements.txt (pip),
+# img/go go.mod (gomod). One monthly pull request (the 1st) carries them all; it merges itself when every image it touches
+# builds and passes its test (pull-request.yml), and monthly-release.yml releases the result on the 3rd.
 version: 2
+
+multi-ecosystem-groups:
+  runtimes:
+    schedule:
+      interval: monthly
+
 updates:
- - package-ecosystem: "devcontainers"
-   directory: "/"
-   schedule:
-     interval: weekly
- - package-ecosystem: "docker"
-   directory: "/img"
-   schedule:
-     interval: weekly
-   groups:
-     base-images:
-       patterns: ["*"]
-   ignore:
-     # Odd Perl minor versions are development releases.
-     - dependency-name: "perl"
-       versions: ["5.45", "5.47", "5.49"]
-     # Stay on the MySQL LTS line (9.7); 26.x are innovation releases.
-     - dependency-name: "mysql"
-       versions: [">= 10"]
+  - package-ecosystem: docker
+    directories: ["/img/*"]
+    patterns: ["*"]
+    multi-ecosystem-group: runtimes
+    ignore:
+      # Odd Perl minor versions are development releases.
+      - dependency-name: "perl"
+        versions: ["5.45", "5.47", "5.49"]
+      # Stay on the MySQL LTS line (9.7); 26.x are innovation releases.
+      - dependency-name: "mysql"
+        versions: [">= 10"]
+  - package-ecosystem: gradle
+    directories: ["/img/java", "/img/kotlin"]
+    patterns: ["*"]
+    multi-ecosystem-group: runtimes
+  - package-ecosystem: composer
+    directory: /img/php
+    patterns: ["*"]
+    multi-ecosystem-group: runtimes
+  - package-ecosystem: pip
+    directory: /img/python
+    patterns: ["*"]
+    multi-ecosystem-group: runtimes
+  - package-ecosystem: gomod
+    directory: /img/go
+    patterns: ["*"]
+    multi-ecosystem-group: runtimes
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: devcontainers
+    directory: /
+    schedule:
+      interval: monthly

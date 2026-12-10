@@ -1,50 +1,57 @@
 # runcontainers
 
-## Release
+Images that bob's runbox runs code in: `ghcr.io/zetaoss/runcontainers/<lang>:v<VERSION>` (`latex` also as `tex`).
 
-`VERSION` holds the repository version (`0.x.y`, semver), and every image is published at it. To release,
-bump `VERSION` in a pull request; merging it runs the `release` workflow, which creates the `v<VERSION>` tag
-and GitHub release. Merges that leave `VERSION` alone go out with the next release.
+## Layout
 
-- patch: images change, but not as users see them (rebuild for security updates, base patch version, build fix).
-- minor: a change users see (language or base major/minor version, packages or data added or removed,
-  a new language). Breaking changes are minor while in 0.x.
-- No release when no image changes (CI, README, `tests/` only).
+Each image is a directory `img/<lang>/` and its build context:
 
-The `release` workflow builds the images whose `img/Dockerfile.<lang>` or `tests/Dockerfile.<lang>` changed
-since the previous release and pushes them as `ghcr.io/zetaoss/runcontainers/<lang>:<version>`
-(`latex` also as `tex`), with build provenance (`gh attestation verify oci://<image> -R zetaoss/runcontainers`).
-Unchanged images get the new version tag on the same digest (no rebuild), so every release has all images:
-run `ghcr.io/zetaoss/runcontainers/<lang>:v<VERSION>`. When the release succeeds, `latest` of every image moves to
-it. Version tags are never deleted: an unchanged image's tag may share its manifest with earlier versions. Put `[rebuild]` in the pull request title to rebuild
-every image (e.g. for security updates). bob keeps the runcontainers version; set it there and release bob to
-use new images.
+- `Dockerfile`: the image. Its base image has a version tag in `FROM` (no build args), so a local `docker build`
+  gives the same image as CI.
+- `test.Dockerfile`: built `FROM` the new image (`--build-arg IMAGE=...`); a failing `RUN` fails the build. It runs
+  a small program with the command, working directory and user bob uses for the language
+  (`internal/runbox/lang.go` in bob), so an update that breaks how bob runs code fails here first. Every image has
+  one; pull requests fail without it.
+- The libraries a program can use, pinned in the language's own manifest: `java/build.gradle`,
+  `kotlin/build.gradle` (the `kotlin-stdlib` version picks the `kotlinc` release), `php/composer.json` and
+  `composer.lock`, `python/requirements.txt`, `go/go.mod` and `go.sum` (`tools.go` lists the modules).
+  Notebook images (`mamba`), `latex` (`tlmgr`) and Debian packages install the current versions of their base.
 
-## Tests
-
-Every image has `tests/Dockerfile.<lang>` (pull requests fail without one). It is built `FROM` the new image
-(`--build-arg IMAGE=...`) in pull requests and before the push in a release; a failing `RUN` fails the build.
-A test runs a small program with the command, working directory and user bob uses for the language
-(`internal/runbox/lang.go` in bob), so a base image update that breaks how bob runs code fails here first.
-Pull requests build and test the changed images (every image when `.github/` changes).
+Keep every version in one of these files only, so an update needs no other edit: `python` selects its matplotlib
+backend with `MPLBACKEND` instead of patching `site-packages/python3.x`, `php` runs Composer on the runtime PHP
+instead of setting `platform.php`, and `r-notebook` pins `r-base` to the image's own R version (read with `R`).
 
 To check an image locally:
 
 ```sh
-docker build -f img/Dockerfile.ruby -t rc-test/ruby . && docker build -f tests/Dockerfile.ruby --build-arg IMAGE=rc-test/ruby tests
+docker build -t rc-test/ruby img/ruby && docker build -f img/ruby/test.Dockerfile --build-arg IMAGE=rc-test/ruby img/ruby
 ```
 
-## Base images
+## Updates
 
-Each `img/Dockerfile.<lang>` names its base image with a version tag in `FROM` (no build args), so a local
-`docker build` gives the same image as CI. Dependabot opens one weekly PR (`base-images`) that bumps these
-tags; merge it (with fixes and tests as needed) to include them in the next release, or close it to skip.
-`texlive/texlive:latest-small` has no versioned small tag and follows the current TeX Live.
+Dependabot opens one pull request on the 1st of every month that updates every pinned version (`FROM` tags and the manifests
+above; `.github/dependabot.yml`). Pull requests build and test the images they change (every image when `.github/`
+changes), and a Dependabot pull request merges itself when they all pass. A failing one stays open: fix it on its
+branch or in another pull request. Build jobs time out after 30 minutes.
 
-Keep the version in `FROM` only, so a Dependabot bump needs no other edit:
+Some updates are held back in `dependabot.yml`: odd Perl minor versions (development releases) and MySQL past the
+9.7 LTS line. `texlive/texlive:latest-small` has no versioned small tag and follows the current TeX Live.
 
-- Do not repeat it in paths or settings. `python` finds matplotlib with Python instead of
-  `/usr/local/lib/python3.x/...`, and `php` runs Composer on the runtime PHP image (Composer is copied from the
-  `composer` image) instead of setting `platform.php`.
-- Use one `FROM` per base version; a multi-stage build that needs the same base twice names it twice
-  (Dependabot updates every `FROM`).
+## Release
+
+`VERSION` holds the repository version (`0.x.y`, semver), and every image is published at it.
+
+- On the 3rd of every month `monthly-release` releases the next patch version when images changed since the last
+  release.
+- Bump `VERSION` in a pull request for a minor release (a change users see: language or base major/minor version,
+  packages or data added or removed, a new language; breaking changes are minor while in 0.x) or to release in
+  between. Merging it runs the `release` workflow.
+
+`release` builds and tests the images changed since the previous release and pushes them with build provenance
+(`gh attestation verify oci://<image> -R zetaoss/runcontainers`). Unchanged images get the new version tag on the
+same digest (no rebuild), so every release has all images. When the release succeeds, `latest` of every image moves
+to it. Version tags are never deleted. Put `[rebuild]` in the pull request title to rebuild every image. Rerun
+failed jobs to retry a release.
+
+bob keeps the runcontainers version (`runcontainersVersion` in bob); set it there and release bob to use new
+images.

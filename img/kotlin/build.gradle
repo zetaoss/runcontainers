@@ -1,0 +1,13 @@
+// The Kotlin version of the image: the Dockerfile downloads the kotlinc release of the kotlin-stdlib version here,
+// so Dependabot (gradle) updates the compiler. Nothing builds this project.
+repositories {
+    mavenCentral()
+}
+
+configurations {
+    kotlin
+}
+
+dependencies {
+    kotlin 'org.jetbrains.kotlin:kotlin-stdlib:2.5.0'
+}

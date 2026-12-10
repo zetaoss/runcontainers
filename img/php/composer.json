@@ -1,0 +1,14 @@
+{
+    "description": "Libraries a runbox PHP program can use (bob adds require_once('vendor/autoload.php')). Dependabot updates composer.lock.",
+    "require": {
+        "laravel/framework": "^13.46",
+        "simplehtmldom/simplehtmldom": "2.0-RC2"
+    },
+    "config": {
+        "policy": {
+            "advisories": {
+                "block": false
+            }
+        }
+    }
+}

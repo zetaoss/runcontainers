@@ -1,0 +1,55 @@
+name: monthly-release
+# Releases the next patch version when images changed since the last release (the month's Dependabot updates), so
+# new base images and libraries reach ghcr without anyone bumping VERSION. Bump VERSION in a pull request
+# for a minor release or a release in between.
+on:
+  schedule:
+    - cron: '0 3 3 * *'  # the 3rd, 03:00 UTC: Dependabot updates on the 1st, tested and merged by then
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bump:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      ref: ${{ steps.bump.outputs.ref }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - id: bump
+      run: |
+        prev=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null)
+        langs=$(BASE=$prev .github/plan.sh)
+        if [[ "$langs" == '[]' ]]; then
+          echo "no image changed since $prev"
+          exit 0
+        fi
+        version=$(cat VERSION)
+        if [[ "v$version" == "$prev" ]]; then
+          IFS=. read -r major minor patch <<<"$version"
+          version=$major.$minor.$((patch + 1))
+          echo "$version" > VERSION
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "v$version: monthly release of $langs" VERSION
+          git push origin HEAD:main
+        fi
+        echo "release v$version ($langs)"
+        echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: bump
+    if: needs.bump.outputs.ref != ''
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/release.yml
+    with:
+      ref: ${{ needs.bump.outputs.ref }}

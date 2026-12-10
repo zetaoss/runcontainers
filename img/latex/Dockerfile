@@ -7,7 +7,8 @@ FROM texlive/texlive:latest-small
 
 #### mirror
 # mirror.ctan.org redirects to a mirror near the build (kakao from Korea, a US mirror on GitHub Actions). A fixed
-# mirror breaks the build when it goes down (mirror.navercorp.com stopped answering in 2026-12).
+# mirror breaks the build when it goes down (mirror.navercorp.com stopped answering in 2026-12). A redirected
+# mirror can fail too (ctan.math.utah.edu in the v0.4.0 release), so tlmgr retries; each try may get another.
 
 # $ docker run -it --rm texlive/texlive:latest-small pdflatex --version | head -1
 # pdfTeX 3.141592653-2.6-1.40.28 (TeX Live 2025)
@@ -24,11 +25,10 @@ FROM texlive/texlive:latest-small
 RUN set -eux \
     && pdflatex --version \
     && tlmgr option repository https://mirror.ctan.org/systems/texlive/tlnet \
-    && tlmgr update --self \
-    && tlmgr install \
-      kotex-oblivoir \
-      kotex-plain \
-      nanumtype1
+    && for i in 1 2 3; do \
+        tlmgr update --self && tlmgr install kotex-oblivoir kotex-plain nanumtype1 && break; \
+        [ "$i" = 3 ] && exit 1; sleep 10; \
+      done
 
 USER root
 RUN set -eux \

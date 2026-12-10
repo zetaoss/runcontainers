@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/powershell:debian-12
+FROM mcr.microsoft.com/powershell:7.5-debian-12
 
 RUN set -eux \
     && useradd -m -d /home/user01 user01 \
