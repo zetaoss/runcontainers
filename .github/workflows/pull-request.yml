@@ -7,24 +7,17 @@ permissions:
 
 jobs:
   plan:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       langs: ${{ steps.plan.outputs.langs }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
     - id: plan
       env:
         BASE: origin/${{ github.base_ref }}
       run: |
-        if ! git diff --quiet "$BASE"...HEAD -- VERSION; then
-          version=$(cat VERSION)
-          latest=$(git tag -l 'v*' --sort=-v:refname | head -1)
-          [[ "$version" =~ ^0\.[0-9]+\.[0-9]+$ ]] || { echo "error: VERSION $version is not 0.x.y" >&2; exit 1; }
-          [[ "$(printf '%s\n' "${latest#v}" "$version" | sort -V | tail -1)" == "$version" && "v$version" != "$latest" ]] \
-            || { echo "error: VERSION $version is not after $latest" >&2; exit 1; }
-        fi
         # Every image has a test that runs a small program the way bob does.
         missing=$(for d in img/*/; do [[ -f ${d}test.Dockerfile ]] || basename "$d"; done)
         [[ -z "$missing" ]] || { echo "error: no img/<lang>/test.Dockerfile for:" $missing >&2; exit 1; }
@@ -35,7 +28,7 @@ jobs:
   build:
     needs: plan
     if: needs.plan.outputs.langs != '[]'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # The longest image builds in about 6 minutes; a hung build (e.g. a mamba solve that never ends) fails here
     # instead of running for GitHub's default 6 hours.
     timeout-minutes: 30
@@ -44,10 +37,10 @@ jobs:
       matrix:
         lang: ${{ fromJSON(needs.plan.outputs.langs) }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Build
-      uses: docker/build-push-action@v6
+      uses: docker/build-push-action@v7
       with:
         context: img/${{ matrix.lang }}
         load: true
@@ -56,18 +49,14 @@ jobs:
     - name: Test
       run: docker build -f img/${{ matrix.lang }}/test.Dockerfile --build-arg IMAGE=runcontainers/${{ matrix.lang }}:test img/${{ matrix.lang }}
 
-  # Dependabot pull requests merge themselves once every image they touch builds and passes its test.
-  # The merge (by GITHUB_TOKEN) releases nothing: monthly-release.yml releases what changed.
-  automerge:
+  # The one required check of main: Renovate's pull requests merge (GitHub auto-merge) when it passes.
+  ci-ok:
     needs: [plan, build]
-    if: ${{ always() && github.event.pull_request.user.login == 'dependabot[bot]' && needs.plan.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.build.result) }}
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-      pull-requests: write
+    if: always()
+    runs-on: ubuntu-26.04
     steps:
     - env:
-        GH_TOKEN: ${{ github.token }}
-        PR: ${{ github.event.pull_request.html_url }}
-        SHA: ${{ github.event.pull_request.head.sha }}
-      run: gh pr merge "$PR" --squash --match-head-commit "$SHA"
+        RESULTS: ${{ join(needs.*.result, ' ') }}
+      run: |
+        echo "$RESULTS"
+        for r in $RESULTS; do [[ $r == success || $r == skipped ]] || exit 1; done

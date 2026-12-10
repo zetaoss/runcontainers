@@ -1,0 +1,83 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Keeps every pinned version current: one monthly pull request that merges itself when ci-ok passes, and a separate one for major versions that a person merges; a merge releases the next version (see README).",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard"
+  ],
+  "timezone": "Asia/Seoul",
+  "schedule": [
+    "* 0-3 1 * *"
+  ],
+  "minimumReleaseAge": "3 days",
+  "lockFileMaintenance": {
+    "description": "Also refresh transitive versions in composer.lock and go.sum",
+    "enabled": true,
+    "schedule": [
+      "* 0-3 1 * *"
+    ]
+  },
+  "packageRules": [
+    {
+      "description": "One monthly pull request for minor and patch updates, merged by GitHub auto-merge when ci-ok passes",
+      "matchPackageNames": [
+        "*"
+      ],
+      "groupName": "monthly updates",
+      "groupSlug": "monthly",
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    },
+    {
+      "description": "Major versions get their own pull request (config:recommended) that a person reviews and merges, with [minor] in its title",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false,
+      "commitMessageSuffix": "[minor]"
+    },
+    {
+      "description": "Odd Perl minor versions are development releases",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "perl"
+      ],
+      "allowedVersions": "/^5\\.\\d*[02468](\\.|-|$)/"
+    },
+    {
+      "description": "Stay on the MySQL LTS line (9.7); 26.x are innovation releases",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "mysql"
+      ],
+      "allowedVersions": "<10"
+    },
+    {
+      "description": "gopkg.in/yaml.v2 and yaml.v3 are different modules (the major version is in the import path): stay on v2",
+      "matchDatasources": [
+        "go"
+      ],
+      "matchPackageNames": [
+        "gopkg.in/yaml.v2"
+      ],
+      "allowedVersions": "<3"
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "ARG <NAME>_VERSION=<version> after a '# renovate: datasource=... depName=...' comment in a Dockerfile",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/(^|/)Dockerfile$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)( extractVersion=(?<extractVersion>[^\\s]+))?\\nARG [A-Z_]+_VERSION=(?<currentValue>[^\\s]+)"
+      ]
+    }
+  ]
+}
