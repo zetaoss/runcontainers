@@ -1,11 +1,16 @@
 name: release
 # A merge that changes an image (img/**) releases the next version, tagged v0.x.y in git and ghcr: a patch version,
 # or the next minor version with "[minor]" in the commit message (the pull request title). "[rebuild]" rebuilds every
-# image, e.g. for security updates. Rerun failed jobs to retry a release; run it by hand to release main again.
+# image, e.g. for security updates, as the monthly schedule does. Rerun failed jobs to retry a release; run it by
+# hand to release main again.
 on:
   push:
     branches: [main]
     paths: ['img/**']
+  # The 3rd of every month, 03:17 KST: after Renovate's monthly pull request (the 1st), rebuild every image for what
+  # has no pinned version (Debian packages, base images updated under the same tag, notebook and TeX packages).
+  schedule:
+  - cron: '17 18 2 * *'
   workflow_dispatch:
     inputs:
       bump:
@@ -47,7 +52,7 @@ jobs:
       env:
         MESSAGE: ${{ github.event.head_commit.message }}
         BUMP: ${{ inputs.bump }}
-        REBUILD: ${{ inputs.rebuild }}
+        REBUILD: ${{ inputs.rebuild || github.event_name == 'schedule' }}
       run: |
         prev=$(git tag -l 'v*' --sort=-v:refname | head -1)
         IFS=. read -r major minor patch <<<"${prev#v}"
