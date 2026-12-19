@@ -34,6 +34,10 @@ Renovate (`renovate.json`) opens one pull request on the 1st of every month that
 `FROM` tags, the manifests and lock files above, `# renovate:` ARGs, GitHub Actions and the devcontainer. It
 waits until a release is 3 days old. Its Dependency Dashboard issue lists pending and held-back updates.
 
+What has no pinned version (Debian packages, base images updated under the same tag, the packages of the notebook
+images and `latex`) changes only when an image is built, so `release` also rebuilds every image on the 3rd of every
+month and releases the next patch version.
+
 Pull requests build and test the images they change (every image when `.github/` changes); `ci-ok` sums them up
 and is the one required check of `main`. Renovate's pull request merges itself (GitHub auto-merge) when `ci-ok`
 passes; a failing one stays open: fix it on its branch or in another pull request. Build jobs time out after 30
@@ -48,7 +52,8 @@ Versions are git tags `v0.x.y` (semver), and every image is published at each on
 an image (`img/**`) releases the next patch version, so the monthly update releases itself. Put `[minor]` in the
 pull request title for a minor version (a change users see: a language or base major/minor version, packages or
 data added or removed, a new language; breaking changes are minor while in 0.x), and `[rebuild]` to rebuild every
-image (e.g. for security updates). Run the `release` workflow by hand for a release without a merge.
+image (e.g. for security updates). Run the `release` workflow by hand for a release without a merge;
+the monthly schedule (see Updates) runs it with every image.
 
 `release` builds and tests the images changed since the previous release and pushes them with build provenance
 (`gh attestation verify oci://<image> -R zetaoss/runcontainers`). Unchanged images get the new version tag on the
