@@ -1,4 +1,4 @@
-FROM gradle:9.9.3-jdk25-resolute
+FROM gradle:9.9.4-jdk25-resolute
 RUN set -eux \
     && useradd -m -d /home/user01 user01 \
     && apt-get update && apt-get install -y --no-install-recommends \
