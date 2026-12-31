@@ -1,4 +1,4 @@
-FROM composer:2.11.2 AS composer
+FROM composer:2.11.4 AS composer
 
 # Composer installs composer.lock on the runtime PHP. Dependabot (composer) updates composer.lock.
 # composer.json turns off Composer's advisory blocking: some Packagist advisories have ranges that cover every

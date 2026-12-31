@@ -1,4 +1,4 @@
-FROM gradle:9.9.3-jdk25-resolute
+FROM gradle:9.9.4-jdk25-resolute
 
 # renovate: datasource=github-releases depName=JetBrains/kotlin extractVersion=^v(?<version>.+)$
 ARG KOTLIN_VERSION=2.5.0
